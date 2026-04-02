@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ラザフォード散乱 シミュレーション</title>
+    <style>
+        /* CSS Reset & Base */
+        * { box-sizing: border-box; }
+        body, html { 
+            margin: 0; padding: 0; height: 100%; 
+            font-family: 'Helvetica Neue', Arial, 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif; 
+            background-color: #111; color: #eee; 
+            overflow: hidden; 
+        }
+
+        /* Layout */
+        .app-container { 
+            display: flex; flex-direction: row; height: 100vh; width: 100vw;
+        }
+        
+        .canvas-area { 
+            flex: 1; position: relative; background: #f8f9fa; /* 薄いグレーに変更 */
+            display: flex; justify-content: center; align-items: center;
+            overflow: hidden;
+        }
+        
+        canvas { 
+            position: absolute; top: 0; left: 0; 
+            width: 100%; height: 100%; 
+        }
+
+        .control-panel { 
+            width: 340px; background: #222; padding: 20px; 
+            overflow-y: auto; box-shadow: -4px 0 15px rgba(0,0,0,0.8); 
+            z-index: 10; display: flex; flex-direction: column;
+        }
+
+        /* Typography & UI Elements */
+        h1 { 
+            font-size: 1.25rem; margin-top: 0; margin-bottom: 10px;
+            color: #FFD700; border-bottom: 1px solid #444; padding-bottom: 10px; 
+            letter-spacing: 1px;
+        }
+        
+        .description {
+            font-size: 0.85rem; color: #aaa; line-height: 1.5; margin-bottom: 20px;
+        }
+
+        .control-group { margin-bottom: 20px; background: #2a2a2a; padding: 12px; border-radius: 8px; }
+        
+        .control-label { 
+            display: flex; justify-content: space-between; margin-bottom: 8px; 
+            font-size: 0.9rem; font-weight: bold; color: #ddd;
+        }
+        
+        .val-display { color: #4a90e2; font-family: monospace; font-size: 1rem; }
+
+        input[type="range"] { 
+            width: 100%; margin: 5px 0; cursor: pointer;
+            accent-color: #4a90e2;
+        }
+
+        button { 
+            width: 100%; padding: 14px; background: #4a90e2; color: white; 
+            border: none; border-radius: 6px; font-size: 1rem; font-weight: bold;
+            cursor: pointer; margin-bottom: 12px; transition: background 0.2s, transform 0.1s;
+        }
+        button:hover { background: #357abd; }
+        button:active { transform: scale(0.98); }
+        
+        button.secondary { background: #555; }
+        button.secondary:hover { background: #666; }
+        
+        button.danger { background: #e74c3c; margin-top: auto; }
+        button.danger:hover { background: #c0392b; }
+
+        .checkbox-label { 
+            display: flex; align-items: center; cursor: pointer; 
+            font-size: 0.95rem; margin-bottom: 15px; padding: 5px 0; user-select: none;
+        }
+        .checkbox-label input { 
+            margin-right: 12px; width: 22px; height: 22px; cursor: pointer; accent-color: #4a90e2;
+        }
+
+        .stats-panel { 
+            background: #151515; padding: 15px; border-radius: 8px; 
+            font-family: monospace; font-size: 0.9rem; margin-top: 10px; margin-bottom: 15px;
+            color: #888; border: 1px solid #333;
+        }
+        .stats-panel div { margin-bottom: 5px; display: flex; justify-content: space-between;}
+        .stats-val { color: #fff; }
+
+        hr { border: 0; border-top: 1px solid #444; margin: 15px 0; }
+
+        /* Orientation Warning for Portrait Devices */
+        #orientation-warning { 
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; 
+            background: rgba(0,0,0,0.95); color: white; z-index: 9999; 
+            flex-direction: column; justify-content: center; align-items: center; 
+            text-align: center; padding: 20px; backdrop-filter: blur(5px);
+        }
+        #orientation-warning p { font-size: 1.3rem; margin-top: 20px; font-weight: bold; line-height: 1.5; }
+        #orientation-warning svg { width: 80px; height: 80px; animation: rotatePhone 2s infinite ease-in-out; color: #FFD700; }
+        
+        @keyframes rotatePhone { 
+            0% { transform: rotate(0deg); } 
+            50% { transform: rotate(-90deg); } 
+            100% { transform: rotate(-90deg); } 
+        }
+
+        /* Media Queries */
+        @media (orientation: portrait) {
+            #orientation-warning { display: flex; }
+            .app-container { display: none; }
+        }
+        @media (max-width: 800px) and (orientation: landscape) {
+            .control-panel { width: 280px; padding: 15px; }
+            h1 { font-size: 1.1rem; }
+            button { padding: 10px; font-size: 0.9rem; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 縦向き時の警告画面 -->
+    <div id="orientation-warning">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect>
+            <line x1="12" y1="18" x2="12.01" y2="18"></line>
+        </svg>
+        <p>シミュレーションを正しく表示するため<br>端末を横向きにしてご使用ください</p>
+    </div>
+
+    <!-- メインアプリケーション -->
+    <div class="app-container">
+        <!-- 描画エリア（2層のキャンバス） -->
+        <div class="canvas-area" id="canvas-wrapper">
+            <!-- 軌跡を残すためのキャンバス -->
+            <canvas id="trail-canvas"></canvas>
+            <!-- 現在の粒子と原子核を描画するキャンバス -->
+            <canvas id="main-canvas"></canvas>
+        </div>
+        
+        <!-- 操作パネル -->
+        <div class="control-panel">
+            <h1>ラザフォード散乱</h1>
+            <p class="description">
+                α粒子（正電荷）が金の原子核（正電荷）に近づくと、クーロン斥力によって進路が曲げられます。原子核に近づくほど大きく散乱します。
+            </p>
+            
+            <div class="control-group">
+                <div class="control-label">
+                    <span>α粒子の初速度</span>
+                    <span class="val-display" id="val-velocity">150</span>
+                </div>
+                <input type="range" id="slider-velocity" min="50" max="400" value="150" step="10">
+            </div>
+
+            <div class="control-group">
+                <div class="control-label">
+                    <span>シミュレーション速度</span>
+                    <span class="val-display" id="val-speed">1.0x</span>
+                </div>
+                <input type="range" id="slider-speed" min="0.1" max="3.0" value="1.0" step="0.1">
+            </div>
+
+            <button id="btn-fire-pulse">一斉発射 (パルス)</button>
+            
+            <label class="checkbox-label">
+                <input type="checkbox" id="chk-auto-fire">
+                連続発射 (ビーム)
+            </label>
+            
+            <hr>
+
+            <label class="checkbox-label">
+                <input type="checkbox" id="chk-show-trail" checked>
+                軌跡を表示する
+            </label>
+
+            <button id="btn-clear-trail" class="secondary">軌跡をクリア</button>
+            
+            <button id="btn-clear-all" class="danger">全てリセット</button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * 物理シミュレーションの実装
+         * * 【物理公式の解説】
+         * クーロンの法則による斥力: F = (1 / 4πε0) * (q * Q / r^2)
+         * ニュートンの運動方程式: F = m * a
+         * 加速度 a = F / m = (1 / 4πε0 * q / m) * (Q / r^2)
+         * * ここではシミュレーション上のスケールに合わせ、(1 / 4πε0 * q / m) を
+         * 定数 COULOMB_K としてまとめ、以下のように計算します。
+         * a = COULOMB_K * Q / r^2
+         * * ベクトル成分の計算:
+         * r^2 = x^2 + y^2
+         * r = sqrt(r^2)
+         * ax = a * (x / r) = COULOMB_K * Q * x / r^3
+         * ay = a * (y / r) = COULOMB_K * Q * y / r^3
+         */
+
+        // シミュレーション定数
+        const COULOMB_K = 1000; // 斥力のベース係数 (さらに小さくして金の電荷を弱める)
+        const SUB_STEPS = 20;    // 1フレームあたりの物理計算分割数（精度向上のため）
+        const BASE_DT = 1 / 60;  // 基本タイムステップ
+
+        // 状態管理
+        const state = {
+            velocity: 150,
+            charge: 100,
+            timeScale: 1.0,
+            autoFire: false,
+            showTrail: true,
+            frameCount: 0,
+            cx: 0, // キャンバス中心X
+            cy: 0  // キャンバス中心Y
+        };
+
+        let particles = [];
+        let animationId = null;
+
+        // DOM要素の取得
+        const wrapper = document.getElementById('canvas-wrapper');
+        const mainCanvas = document.getElementById('main-canvas');
+        const mainCtx = mainCanvas.getContext('2d');
+        const trailCanvas = document.getElementById('trail-canvas');
+        const trailCtx = trailCanvas.getContext('2d', { alpha: false }); // 背景を不透明にするため最適化
+
+        // 粒子クラス
+        class Particle {
+            constructor(x, y, vx, vy) {
+                this.x = x;
+                this.y = y;
+                this.vx = vx;
+                this.vy = vy;
+                this.active = true;
+                this.lastX = x;
+                this.lastY = y;
+            }
+
+            update(dt) {
+                if (!this.active) return;
+
+                this.lastX = this.x;
+                this.lastY = this.y;
+
+                // 原子核(0,0)からの距離
+                const r2 = this.x * this.x + this.y * this.y;
+                const r = Math.sqrt(r2);
+
+                // 中心に近づきすぎた場合の発散（無限大の力）を防ぐため、距離の下限(原子核の大きさ)を設定
+                const r_eff = Math.max(r, 2.0);
+
+                // クーロン斥力による加速度の計算
+                // a_mag = K * Q / r^2
+                // a_x = a_mag * (x / r) = K * Q * x / r^3
+                const a_mag = COULOMB_K * state.charge / (r_eff * r_eff * r_eff);
+                const ax = a_mag * this.x;
+                const ay = a_mag * this.y;
+
+                // シンプレクティック・オイラー法による積分
+                this.vx += ax * dt;
+                this.vy += ay * dt;
+                this.x += this.vx * dt;
+                this.y += this.vy * dt;
+
+                // 画面外に十分離れたら消去（メモリ節約）
+                if (this.x > state.cx + 100 || this.x < -state.cx - 100 || 
+                    this.y > state.cy + 100 || this.y < -state.cy - 100) {
+                    this.active = false;
+                }
+            }
+        }
+
+        // キャンバスのリサイズ処理
+        function resizeCanvas() {
+            const w = wrapper.clientWidth;
+            const h = wrapper.clientHeight;
+            const scale = window.devicePixelRatio || 1;
+
+            mainCanvas.width = w * scale;
+            mainCanvas.height = h * scale;
+            trailCanvas.width = w * scale;
+            trailCanvas.height = h * scale;
+
+            mainCtx.scale(scale, scale);
+            trailCtx.scale(scale, scale);
+
+            state.cx = w / 2;
+            state.cy = h / 2;
+
+            clearTrails(); // リサイズ時は軌跡をリセット
+        }
+
+        // 軌跡のクリア
+        function clearTrails() {
+            // 背景色で塗りつぶす（CSSと合わせる）
+            trailCtx.fillStyle = '#f8f9fa';
+            trailCtx.fillRect(0, 0, wrapper.clientWidth, wrapper.clientHeight);
+        }
+
+        // 一斉発射（平行なビーム）
+        function firePulse() {
+            const numParticles = 61; // 密度を上げて直進する粒子を増やす
+            const beamWidth = state.cy * 1.9; // 画面高さの約95%の幅
+            const step = beamWidth / (numParticles - 1);
+            
+            // 画面の左端の少し外側から発射
+            const startX = -state.cx - 20;
+
+            for (let i = 0; i < numParticles; i++) {
+                const startY = -beamWidth / 2 + step * i;
+                particles.push(new Particle(startX, startY, state.velocity, 0));
+            }
+        }
+
+        // メインループ
+        function loop() {
+            state.frameCount++;
+
+            // 連続発射モードの処理（数フレームに1回粒子を追加）
+            if (state.autoFire && state.frameCount % 5 === 0) {
+                const startX = -state.cx - 20;
+                const beamWidth = state.cy * 1.9; // 画面高さの約95%の幅
+                // ビーム幅の中でランダムなY座標から発射
+                const startY = (Math.random() - 0.5) * beamWidth;
+                particles.push(new Particle(startX, startY, state.velocity, 0));
+            }
+
+            // 物理計算の更新（サブステップで精度を確保）
+            // timeScaleに応じて実行ステップ数を調整
+            const steps = Math.floor(SUB_STEPS * state.timeScale);
+            const dt = BASE_DT / SUB_STEPS; // dtは固定で精度を保つ
+
+            for (let i = 0; i < steps; i++) {
+                for (let p of particles) {
+                    p.update(dt);
+                }
+            }
+
+            // 非アクティブな粒子を配列から削除
+            particles = particles.filter(p => p.active);
+            
+            // --- 描画処理 ---
+            
+            // 1. 軌跡の描画 (trailCanvas)
+            if (state.showTrail && particles.length > 0) {
+                trailCtx.beginPath();
+                for (let p of particles) {
+                    trailCtx.moveTo(p.lastX + state.cx, p.lastY + state.cy);
+                    trailCtx.lineTo(p.x + state.cx, p.y + state.cy);
+                }
+                trailCtx.strokeStyle = 'rgba(230, 60, 60, 0.7)'; // 軌跡の赤を少し濃くして視認性をさらに向上
+                trailCtx.lineWidth = 1.5;
+                trailCtx.stroke();
+            }
+
+            // 2. 現在の要素の描画 (mainCanvas)
+            mainCtx.clearRect(0, 0, wrapper.clientWidth, wrapper.clientHeight);
+
+            // 金の原子核の描画
+            mainCtx.save();
+            mainCtx.translate(state.cx, state.cy);
+            
+            // 原子核の芯（小さくして点の大きさを強調）
+            mainCtx.fillStyle = '#FF8C00';
+            mainCtx.beginPath();
+            mainCtx.arc(0, 0, 2, 0, Math.PI * 2);
+            mainCtx.fill();
+            mainCtx.restore();
+
+            // α粒子の描画（小さくして相対的なスケール感を出す）
+            mainCtx.fillStyle = '#FF5555';
+            for (let p of particles) {
+                mainCtx.beginPath();
+                mainCtx.arc(p.x + state.cx, p.y + state.cy, 1.5, 0, Math.PI * 2);
+                mainCtx.fill();
+            }
+
+            // 次のフレームを要求
+            animationId = requestAnimationFrame(loop);
+        }
+
+        // UIイベントのバインド
+        function setupEvents() {
+            window.addEventListener('resize', resizeCanvas);
+
+            // スライダーイベント
+            const bindSlider = (id, stateKey, valId) => {
+                document.getElementById(id).addEventListener('input', (e) => {
+                    const val = parseFloat(e.target.value);
+                    state[stateKey] = val;
+                    document.getElementById(valId).textContent = stateKey === 'timeScale' ? val.toFixed(1) + 'x' : val;
+                });
+            };
+
+            bindSlider('slider-velocity', 'velocity', 'val-velocity');
+            bindSlider('slider-speed', 'timeScale', 'val-speed');
+
+            // ボタンイベント
+            document.getElementById('btn-fire-pulse').addEventListener('click', firePulse);
+            
+            document.getElementById('chk-auto-fire').addEventListener('change', (e) => {
+                state.autoFire = e.target.checked;
+            });
+
+            document.getElementById('chk-show-trail').addEventListener('change', (e) => {
+                state.showTrail = e.target.checked;
+            });
+
+            document.getElementById('btn-clear-trail').addEventListener('click', clearTrails);
+
+            document.getElementById('btn-clear-all').addEventListener('click', () => {
+                particles = [];
+                clearTrails();
+            });
+        }
+
+        // 初期化処理
+        function init() {
+            setupEvents();
+            resizeCanvas();
+            // 初回描画用にクリア
+            clearTrails();
+            // アニメーション開始
+            loop();
+        }
+
+        // DOM読み込み完了時に初期化
+        window.addEventListener('DOMContentLoaded', init);
+
+    </script>
+</body>
+</html>
